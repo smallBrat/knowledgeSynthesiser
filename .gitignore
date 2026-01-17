@@ -1,0 +1,52 @@
+# Large binary files
+*.mp4
+*.mp3
+*.pdf
+*.wav
+
+# Deno binary (too large for GitHub)
+.deno/
+
+# Python cache
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
+
+# Audio/video downloads
+audio_downloads/
+
+# IDE settings
+.idea/
+.vscode-server
+.windsurf-server
+.cursor-server
+
+# Lightning Studio
+.lightning_studio/
+
+# Local user data
+.local/
+
+# Temporary files
+*.part
+*.ytdl
+*.bak
+.wget-hsts
+.zsh_history
+
+# Environment files
+.env
+.venv
+venv/
+
+# Cookies (sensitive)
+cookies.txt
+
+# Generated output (keep source Python, ignore outputs)
+deepdive.json
+mindmap.json
+flashcards.json
+summary.txt
+transcript.txt
