@@ -2,11 +2,15 @@ import re
 import json
 import torch
 from transformers import AutoTokenizer, AutoModelForCausalLM
+from memory_utils import clear_gpu_cache, enable_cuda_optimization, log_gpu_memory
 
 # Global model and tokenizer - loaded once for efficiency
 _model = None
 _tokenizer = None
 _device = None
+
+# Enable CUDA optimization at module load
+enable_cuda_optimization()
 
 
 def initialize_model() -> tuple:
@@ -24,6 +28,9 @@ def initialize_model() -> tuple:
     _device = "cuda" if torch.cuda.is_available() else "cpu"
     model_name = "Qwen/Qwen2.5-1.5B-Instruct"
     
+    clear_gpu_cache()
+    log_gpu_memory()
+    
     print(f"Loading model on {_device}...")
     _tokenizer = AutoTokenizer.from_pretrained(model_name)
     _model = AutoModelForCausalLM.from_pretrained(
@@ -33,7 +40,30 @@ def initialize_model() -> tuple:
     )
     
     _model.eval()
+    
+    # Disable gradients
+    for param in _model.parameters():
+        param.requires_grad = False
+    
+    log_gpu_memory()
     return _model, _tokenizer, _device
+
+
+def unload_model():
+    """Unload model from GPU to free memory"""
+    global _model, _tokenizer, _device
+    
+    if _model is not None:
+        _model.to('cpu')
+        del _model
+        _model = None
+    
+    if _tokenizer is not None:
+        del _tokenizer
+        _tokenizer = None
+    
+    clear_gpu_cache()
+    log_gpu_memory()
 
 
 def read_summary(summary_file: str = "summary.txt") -> str:

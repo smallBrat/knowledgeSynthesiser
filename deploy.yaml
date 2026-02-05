@@ -1,0 +1,121 @@
+name: lecture-flashcard-api
+author: AI Learning
+description: GPU-optimized pipeline for YouTube lecture processing
+version: 1.0.0
+
+# ============================================================================
+# Lightning App Config - Deploy to Lightning Cloud
+# ============================================================================
+
+# Local development mode (remove for cloud deployment)
+dev: false
+
+# Cloud deployment settings
+cloud:
+  compute:
+    # GPU configuration
+    accelerator: gpu
+    num_gpus: 1
+    gpu_type: "a100"  # A100 for optimal performance
+    
+    # CPU & Memory
+    cpu: "8"
+    memory: "32Gi"
+    
+    # Storage for models cache
+    disk: "100Gi"
+    
+  # Auto-scaling
+  autoscaling:
+    enabled: true
+    min_replicas: 1
+    max_replicas: 5
+    target_utilization: 0.7
+
+# App entrypoint
+entrypoint: python server_litserve.py
+
+# Environment variables
+env:
+  # PyTorch optimization
+  TORCH_HOME: /models
+  HUGGINGFACE_HUB_CACHE: /models/huggingface
+  HF_TOKEN: ${HF_TOKEN}  # Set this in Lightning Cloud secrets
+  
+  # API settings
+  API_HOST: 0.0.0.0
+  API_PORT: 8000
+  
+  # Logging
+  LOG_LEVEL: INFO
+
+# Port mapping
+ports:
+  - 8000
+
+# Secrets management (configure in Lightning Cloud dashboard)
+secrets:
+  - HF_TOKEN
+  - GOOGLE_API_KEY  # For deepdive search
+  - GOOGLE_CSE_ID
+
+# Health check
+healthcheck:
+  endpoint: /health
+  interval: 30s
+  timeout: 10s
+  retries: 3
+
+# Dependencies
+dependencies:
+  python: "3.10"
+  requirements_file: requirements.txt
+
+# Build settings
+build:
+  base_image: pytorch/pytorch:2.2.1-cuda12.1-cudnn8-runtime
+  dockerfile: Dockerfile
+
+# Performance tuning
+performance:
+  # Model loading - lazy load to save memory
+  lazy_load_models: true
+  
+  # Caching
+  cache_embeddings: true
+  
+  # Batch processing
+  max_batch_size: 4
+  
+  # Timeout settings (seconds)
+  transcribe_timeout: 600
+  summarize_timeout: 300
+  flashcards_timeout: 300
+  rag_timeout: 60
+  chat_timeout: 60
+
+# Logging & Monitoring
+logging:
+  level: INFO
+  format: json
+  
+monitoring:
+  enabled: true
+  metrics:
+    - gpu_utilization
+    - memory_usage
+    - latency_p50
+    - latency_p99
+    - request_count
+
+# Integration
+integrations:
+  # Streamlit UI (optional)
+  streamlit:
+    enabled: false
+    port: 8501
+  
+  # Monitoring dashboard
+  wandb:
+    enabled: false
+    project: lecture-flashcard-api

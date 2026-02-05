@@ -2,11 +2,15 @@ import re
 import json
 import torch
 from transformers import AutoTokenizer, AutoModelForCausalLM
+from memory_utils import clear_gpu_cache, enable_cuda_optimization, log_gpu_memory
 
 # Global model and tokenizer
 _model = None
 _tokenizer = None
 _device = None
+
+# Enable CUDA optimization at module load
+enable_cuda_optimization()
 
 
 def initialize_model() -> tuple:
@@ -24,6 +28,10 @@ def initialize_model() -> tuple:
     _device = "cuda" if torch.cuda.is_available() else "cpu"
     model_name = "Qwen/Qwen2.5-1.5B-Instruct"
     
+    # Clear GPU cache before loading
+    clear_gpu_cache()
+    log_gpu_memory()
+    
     print(f"Loading model on {_device}...")
     _tokenizer = AutoTokenizer.from_pretrained(model_name)
     _model = AutoModelForCausalLM.from_pretrained(
@@ -33,7 +41,31 @@ def initialize_model() -> tuple:
     )
     
     _model.eval()
+    
+    # Disable gradients
+    for param in _model.parameters():
+        param.requires_grad = False
+    
+    log_gpu_memory()
+    
     return _model, _tokenizer, _device
+
+
+def unload_model():
+    """Unload model from GPU to free memory"""
+    global _model, _tokenizer, _device
+    
+    if _model is not None:
+        _model.to('cpu')
+        del _model
+        _model = None
+    
+    if _tokenizer is not None:
+        del _tokenizer
+        _tokenizer = None
+    
+    clear_gpu_cache()
+    log_gpu_memory()
 
 
 def read_summary(summary_file: str = "summary.txt") -> str:
@@ -154,6 +186,9 @@ CONSTRAINTS:
         # Immediate structure validation
         validate_json_structure(mindmap)
         
+        # Enforce word limits on all node names
+        mindmap = enforce_word_limits(mindmap)
+        
         return mindmap
         
     except (json.JSONDecodeError, ValueError) as e:
@@ -229,6 +264,71 @@ def validate_json_structure(mindmap: dict) -> None:
     
     if not isinstance(mindmap["children"], list):
         raise ValueError("children must be a list")
+
+
+def condense_node_name(name: str, max_words: int = 4) -> str:
+    """
+    Condense a node name to fit within word limit by keeping key words.
+    
+    Args:
+        name: The original node name
+        max_words: Maximum allowed words
+        
+    Returns:
+        Condensed node name
+    """
+    words = name.split()
+    
+    if len(words) <= max_words:
+        return name
+    
+    # Keep first (max_words) words, or try to pick important ones
+    # Simple heuristic: keep first words and last word if it's important
+    if max_words >= 3 and len(words) > 3:
+        # Keep first (max_words - 1) and possibly important suffix
+        condensed = ' '.join(words[:max_words])
+    else:
+        condensed = ' '.join(words[:max_words])
+    
+    return condensed
+
+
+def enforce_word_limits(mindmap: dict) -> dict:
+    """
+    Recursively enforce word count limits on all node names.
+    Automatically condenses names that exceed limits.
+    
+    Args:
+        mindmap: The mind map dictionary
+        
+    Returns:
+        Mind map with all node names within word limits
+    """
+    def process_node(node: dict, max_words: int) -> dict:
+        if "name" in node:
+            words = len(node["name"].split())
+            if words > max_words:
+                original = node["name"]
+                node["name"] = condense_node_name(node["name"], max_words)
+                print(f"Condensed: '{original}' -> '{node['name']}'")
+        
+        if "children" in node and isinstance(node["children"], list):
+            node["children"] = [process_node(child, 4) for child in node["children"]]
+        
+        return node
+    
+    # Root max 2 words, children max 4 words
+    if "name" in mindmap:
+        words = len(mindmap["name"].split())
+        if words > 2:
+            original = mindmap["name"]
+            mindmap["name"] = condense_node_name(mindmap["name"], 2)
+            print(f"Condensed root: '{original}' -> '{mindmap['name']}'")
+    
+    if "children" in mindmap and isinstance(mindmap["children"], list):
+        mindmap["children"] = [process_node(child, 4) for child in mindmap["children"]]
+    
+    return mindmap
 
 
 def validate_mindmap(mindmap: dict) -> None:
@@ -340,6 +440,9 @@ if __name__ == "__main__":
     print("Generating mind map...")
     try:
         mindmap = generate_mindmap(summary, model, tokenizer, device)
+        
+        # Enforce word limits (extra safety)
+        mindmap = enforce_word_limits(mindmap)
         
         # Validate detailed constraints
         print("Validating mind map constraints...")

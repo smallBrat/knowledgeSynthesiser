@@ -1,0 +1,7 @@
+[server]
+# Maximum file upload size in MB (default is 200)
+maxUploadSize = 500
+
+# Disable usage stats collection
+[browser]
+gatherUsageStats = false

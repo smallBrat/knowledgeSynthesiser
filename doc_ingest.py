@@ -12,7 +12,7 @@ from typing import Optional
 
 try:
     import pdfplumber
-except ImportError:
+except ImportError:                             
     pdfplumber = None
 
 try:

@@ -1,11 +1,16 @@
 import re
 import torch
+import gc
 from transformers import AutoTokenizer, AutoModelForCausalLM
+from memory_utils import clear_gpu_cache, enable_cuda_optimization, log_gpu_memory
 
 # Global model and tokenizer - loaded once at startup for reuse
 _model = None
 _tokenizer = None
 _device = None
+
+# Enable CUDA optimization at module load
+enable_cuda_optimization()
 
 
 def initialize_model() -> tuple:
@@ -24,16 +29,27 @@ def initialize_model() -> tuple:
     _device = "cuda" if torch.cuda.is_available() else "cpu"
     model_name = "Qwen/Qwen2.5-1.5B-Instruct"
     
+    # Clear GPU cache before loading
+    clear_gpu_cache()
+    log_gpu_memory()
+    
     print(f"Loading model on {_device}...")
     _tokenizer = AutoTokenizer.from_pretrained(model_name)
     _model = AutoModelForCausalLM.from_pretrained(
         model_name,
         torch_dtype=torch.float16 if _device == "cuda" else torch.float32,
-        device_map="auto"  # Accelerate automatic device placement
+        device_map="auto",  # Accelerate automatic device placement
+        load_in_8bit=False,  # Use native float16 instead of 8bit for better performance
     )
     
     # Performance optimization: set model to evaluation mode
     _model.eval()
+    
+    # Disable gradients
+    for param in _model.parameters():
+        param.requires_grad = False
+    
+    log_gpu_memory()
     
     return _model, _tokenizer, _device
 
@@ -62,15 +78,15 @@ def read_transcript(transcript_file: str = "transcript.txt") -> str:
     return " ".join(clean_lines)
 
 
-def chunk_by_tokens(text: str, tokenizer, max_tokens: int = 768) -> list[str]:
+def chunk_by_tokens(text: str, tokenizer, max_tokens: int = 512) -> list[str]:
     """
     Chunk text by token count for optimal LLM processing.
-    More accurate than character-based chunking.
+    More accurate than character-based chunking. Reduced to 512 tokens to save memory.
     
     Args:
         text: The text to chunk
         tokenizer: The tokenizer to use for token counting
-        max_tokens: Maximum tokens per chunk (512-768 recommended for chunks)
+        max_tokens: Maximum tokens per chunk (reduced from 768 to 512 for memory efficiency)
         
     Returns:
         List of text chunks
@@ -102,6 +118,23 @@ def chunk_by_tokens(text: str, tokenizer, max_tokens: int = 768) -> list[str]:
         chunks.append(current_chunk.strip())
     
     return chunks
+
+
+def unload_model():
+    """Unload model from GPU to free memory"""
+    global _model, _tokenizer, _device
+    
+    if _model is not None:
+        _model.to('cpu')
+        del _model
+        _model = None
+    
+    if _tokenizer is not None:
+        del _tokenizer
+        _tokenizer = None
+    
+    clear_gpu_cache()
+    log_gpu_memory()
 
 
 def remove_hashtags(text: str) -> str:
@@ -226,6 +259,33 @@ def summarize_long_transcript(transcript_text: str, model, tokenizer, device) ->
         final_summary = remove_hashtags(final_summary)
         
         return final_summary
+
+
+def read_summary(summary_file: str = "summary.txt") -> str:
+    """
+    Read summary from file.
+    
+    Args:
+        summary_file: Path to the summary file
+        
+    Returns:
+        Summary text
+        
+    Raises:
+        ValueError: If file does not exist or is empty
+    """
+    import os
+    
+    if not os.path.exists(summary_file):
+        raise ValueError(f"{summary_file} not found. Generate summary first.")
+    
+    with open(summary_file, "r", encoding="utf-8") as f:
+        content = f.read().strip()
+    
+    if not content:
+        raise ValueError(f"{summary_file} is empty.")
+    
+    return content
 
 
 def save_summary(summary_text: str, output_file: str = "summary.txt") -> None:
